@@ -4,7 +4,7 @@ name: lendloop
 # (Convex calls http://n8n:5678, n8n calls http://convex-backend:3211).
 services:
   convex-backend:
-    image: ghcr.io/get-convex/convex-backend:latest
+    image: ghcr.io/convex/convex-backend:latest
     stop_grace_period: 10s
     stop_signal: SIGINT
     ports:
@@ -25,7 +25,7 @@ services:
       start_period: 10s
 
   convex-dashboard:
-    image: ghcr.io/get-convex/convex-dashboard:latest
+    image: ghcr.io/convex/convex-dashboard:latest
     ports:
       - "6791:6791"
     environment:
