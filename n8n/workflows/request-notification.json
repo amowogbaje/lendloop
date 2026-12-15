@@ -1,0 +1,230 @@
+{
+  "id": "lendloop-request-notify",
+  "name": "LendLoop: request notification",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-request",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "8b11d509-070a-59db-ab64-e99799461e3a",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "99501e82-2202-5428-a929-370228ba666d"
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "encoding": "hex",
+        "dataPropertyName": "computed",
+        "value": "={{ $json.headers['x-lendloop-timestamp'] + '.' + JSON.stringify($json.body) }}",
+        "secret": "={{ $env.LENDLOOP_HMAC_SECRET }}"
+      },
+      "id": "a3260eb4-2b8d-5ad9-9bbe-049592c1a7f7",
+      "name": "Compute signature",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        220,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Verifies the HMAC (computed by the previous node), the 5-minute replay window,\n// and the shape of the event. Anything else is rejected and never reaches delivery.\nconst item = $input.first().json;\nconst headers = item.headers || {};\nconst body = item.body || {};\nconst WINDOW_MS = 5 * 60 * 1000;\n\nconst ts = Number(headers['x-lendloop-timestamp']);\nconst fresh = Number.isFinite(ts) && Math.abs(Date.now() - ts) <= WINDOW_MS;\n\nconst sigHeader = String(headers['x-lendloop-signature'] || '');\nconst given = sigHeader.startsWith('v1=') ? sigHeader.slice(3) : '';\nconst expected = String(item.computed || '');\nlet diff = given.length ^ expected.length; // constant-time compare\nfor (let i = 0; i < Math.max(given.length, expected.length); i++) {\n  diff |= (given.charCodeAt(i) || 0) ^ (expected.charCodeAt(i) || 0);\n}\nconst sigOk = expected.length === 64 && diff === 0;\n\nconst STATUSES = ['pending', 'approved', 'declined', 'cancelled'];\nconst shapeOk =\n  typeof body.eventId === 'string' &&\n  STATUSES.includes(body.status) &&\n  typeof body.toolName === 'string' &&\n  ['owner', 'borrower'].includes(body.recipientRole) &&\n  !!body.recipient &&\n  typeof body.recipient.email === 'string' &&\n  typeof body.recipient.name === 'string';\n\nconst valid = fresh && sigOk && shapeOk;\nif (!valid) {\n  const reason = !fresh ? 'stale_or_missing_timestamp' : !sigOk ? 'bad_signature' : 'bad_shape';\n  console.log('[LendLoop] rejected webhook: ' + reason);\n}\nreturn [{ json: { valid, event: valid ? body : null } }];"
+      },
+      "id": "fb4136da-da25-5fea-a775-fbf3a9af7e2e",
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1460668a-f3fe-5b4a-bd54-53ccbf3d122e",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "738af5b9-b0fa-55de-b93e-a296a0ef828f",
+      "name": "Signature valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds one message from the minimal event. Checks (read-only) whether this event\n// was already delivered, so a Convex retry after a timeout cannot notify twice.\nconst ev = $input.first().json.event;\nconst seen = $getWorkflowStaticData('global').seen || [];\nconst duplicate = seen.includes(ev.eventId);\n\nconst tool = ev.toolName;\nconst who = ev.counterpartyName;\nconst range = ev.startDate + ' to ' + ev.endDate;\nlet subject, text;\nif (ev.status === 'pending') {\n  subject = 'New request for your ' + tool;\n  text = who + ' would like to borrow your ' + tool + ' from ' + range + '. Open LendLoop to approve or decline.';\n} else if (ev.status === 'approved') {\n  subject = 'Your request for ' + tool + ' was approved';\n  text = who + ' approved your request to borrow ' + tool + ' from ' + range + '.';\n} else if (ev.status === 'declined') {\n  subject = 'Your request for ' + tool + ' was declined';\n  text = who + ' could not lend ' + tool + ' for ' + range + '.';\n} else if (ev.recipientRole === 'owner') {\n  subject = 'Request for ' + tool + ' was cancelled';\n  text = who + ' cancelled their request to borrow ' + tool + ' (' + range + ').';\n} else {\n  subject = 'Your request for ' + tool + ' was cancelled';\n  text = 'The listing for ' + tool + ' was removed, so your request for ' + range + ' was cancelled.';\n}\nreturn [{ json: { duplicate, eventId: ev.eventId, to: ev.recipient.email, name: ev.recipient.name, subject, text } }];"
+      },
+      "id": "26c7b405-ce8f-53cc-af19-a34a758c22df",
+      "name": "Prepare message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// MOCK delivery: logs a masked line and records the message in the execution data.\n// To send for real, put a Send Email / Slack / Discord node after this one and use\n// $('Prepare message').first().json.to / .subject / .text. Then answer 'sent' instead.\nconst m = $input.first().json;\nif (m.duplicate) return [{ json: { delivery: 'skipped_duplicate', duplicate: true } }];\n\nconst parts = String(m.to || '').split('@');\nconst masked = m.to ? parts[0].slice(0, 1) + '***@' + (parts[1] || '') : '(no email)';\nconsole.log('[LendLoop mock notify] to=' + masked + ' subject=\"' + m.subject + '\"');\n\n// Mark as delivered only now that delivery succeeded.\nconst sd = $getWorkflowStaticData('global');\nsd.seen = (sd.seen || []).concat(m.eventId).slice(-500);\nreturn [{ json: { delivery: 'mock_logged', duplicate: false, to: masked, subject: m.subject, text: m.text } }];"
+      },
+      "id": "c145febf-9618-567e-8d85-347d72408502",
+      "name": "Deliver (mock log)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, delivery: $('Deliver (mock log)').first().json.delivery }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "7fc2468e-b4f2-5c65-ad0e-6a957a0de5f5",
+      "name": "Respond OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'unauthorized' }) }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "27d70700-6d46-5397-817b-ed74c7d2b2a4",
+      "name": "Respond 401",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Compute signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute signature": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Signature valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature valid?": {
+      "main": [
+        [
+          {
+            "node": "Prepare message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare message": {
+      "main": [
+        [
+          {
+            "node": "Deliver (mock log)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deliver (mock log)": {
+      "main": [
+        [
+          {
+            "node": "Respond OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "lendloop-error-handler"
+  },
+  "pinData": {},
+  "tags": []
+}

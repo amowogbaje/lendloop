@@ -1,0 +1,186 @@
+{
+  "id": "lendloop-overdue-reminders",
+  "name": "LendLoop: overdue reminders",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      },
+      "id": "490999de-8956-5395-ad6c-887fcacdab98",
+      "name": "Every day at 09:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        120
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "82316daf-b9f6-5908-9655-e30157f177b8",
+      "name": "Run now (manual)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.CONVEX_SITE_URL }}/automation/overdue-loans",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "6ded2e98-d157-519e-b0cb-b01c903aedb9",
+      "name": "Fetch overdue loans",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lendloop-convex-api",
+          "name": "LendLoop Convex API"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "// One reminder per overdue loan. Uses only the fields Convex returned.\nreturn $input.all().map(({ json: l }) => ({\n  json: {\n    idempotencyKey: l.idempotencyKey,   // made by Convex, sent back untouched\n    loanId: l.loanId,\n    to: l.borrowerEmail,\n    hasEmail: typeof l.borrowerEmail === 'string' && l.borrowerEmail.includes('@'),\n    subject: 'Reminder: please return ' + l.toolName,\n    text: 'Hi ' + l.borrowerName + ', ' + l.toolName + ' was due back on ' + l.endDate +\n      ' (' + l.daysOverdue + ' day(s) ago). Please return it to its owner, or message them in LendLoop.',\n  },\n}));"
+      },
+      "id": "46c8c37d-5ae0-571f-811d-7c80fc3e00c4",
+      "name": "Prepare reminder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// MOCK delivery (see the notification workflow for how to swap in email, Slack or Discord).\n// Reports one outcome per loan; the next node writes it back to Convex.\nreturn $input.all().map(({ json: r }) => {\n  if (!r.hasEmail) {\n    return { json: { idempotencyKey: r.idempotencyKey, loanId: r.loanId, outcome: 'failed', detail: 'borrower has no email' } };\n  }\n  const parts = r.to.split('@');\n  console.log('[LendLoop mock reminder] to=' + parts[0].slice(0, 1) + '***@' + parts[1] + ' subject=\"' + r.subject + '\"');\n  return { json: { idempotencyKey: r.idempotencyKey, loanId: r.loanId, outcome: 'mock_logged' } };\n});"
+      },
+      "id": "e04345cd-952e-5e1b-84be-e052a405f830",
+      "name": "Deliver reminder (mock log)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL }}/automation/events",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 10000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ idempotencyKey: $json.idempotencyKey, kind: 'overdue_reminder', loanId: $json.loanId, outcome: $json.outcome, detail: $json.detail || undefined }) }}"
+      },
+      "id": "41ae9c2c-d5f4-5f51-86ac-d947d35ae544",
+      "name": "Write result to Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lendloop-convex-api",
+          "name": "LendLoop Convex API"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Every day at 09:00": {
+      "main": [
+        [
+          {
+            "node": "Fetch overdue loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (manual)": {
+      "main": [
+        [
+          {
+            "node": "Fetch overdue loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch overdue loans": {
+      "main": [
+        [
+          {
+            "node": "Prepare reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare reminder": {
+      "main": [
+        [
+          {
+            "node": "Deliver reminder (mock log)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deliver reminder (mock log)": {
+      "main": [
+        [
+          {
+            "node": "Write result to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "lendloop-error-handler"
+  },
+  "pinData": {},
+  "tags": []
+}

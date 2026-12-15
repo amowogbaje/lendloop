@@ -1,0 +1,6 @@
+FROM node:22-slim
+WORKDIR /app
+# Deps are baked in at build time; re-run `docker compose build` after changing package.json.
+COPY package.json package-lock.json* ./
+RUN npm install
+COPY . .
