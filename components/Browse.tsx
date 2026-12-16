@@ -1,146 +1,104 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
+import { BadgeCheck, CalendarDays, SearchX, Search, Trash2 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
-import type { Doc, Id } from "@/convex/_generated/dataModel";
+import type { Doc } from "@/convex/_generated/dataModel";
 import { CATEGORIES } from "@/convex/lib/constants";
-import { fmtDate, todayLocal, useRun } from "@/lib/client";
-import { Empty, ErrorLine, Notice, Ring } from "./ui";
+import { CategoryTile, categoryMeta } from "@/lib/categories";
+import { fmtRange, useRun } from "@/lib/client";
+import { RequestSheet, type BrowseTool } from "./RequestSheet";
+import { Avatar, Empty, ErrorLine } from "./ui";
 
-export function Browse({ me }: { me: Doc<"users"> }) {
+export function Browse({ me, onToast }: { me: Doc<"users">; onToast: (m: string) => void }) {
   const [category, setCategory] = useState("");
-  const [requesting, setRequesting] = useState<Id<"tools"> | null>(null);
-  const [sent, setSent] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [requesting, setRequesting] = useState<BrowseTool | null>(null);
   const tools = useQuery(api.tools.browse, category ? { category } : {});
   const removeTool = useMutation(api.tools.remove);
   const { run, error } = useRun();
 
+  const shown = useMemo(() => {
+    const n = query.trim().toLowerCase();
+    if (!tools || !n) return tools;
+    return tools.filter((t) => [t.name, t.description, t.ownerName].some((x) => x.toLowerCase().includes(n)));
+  }, [tools, query]);
+
   return (
-    <section>
-      <label className="field inline">
-        <span>Category</span>
-        <select value={category} onChange={(e) => setCategory(e.target.value)}>
-          <option value="">All categories</option>
-          {CATEGORIES.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
+    <div className="stack">
+      <header className="page-head">
+        <h1>Browse tools</h1>
+        <p className="muted">Everything your neighbours have on the shelf.</p>
+      </header>
+
+      <label className="search">
+        <Search size={19} aria-hidden="true" />
+        <span className="sr-only">Search tools</span>
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by tool or neighbour" />
       </label>
 
-      {sent && <Notice>{sent}</Notice>}
+      <div className="chips-row" role="group" aria-label="Filter by category">
+        <button className="chip" aria-pressed={category === ""} onClick={() => setCategory("")}>All</button>
+        {CATEGORIES.map((c) => {
+          const Icon = categoryMeta(c).icon;
+          return (
+            <button key={c} className="chip" aria-pressed={category === c} onClick={() => setCategory(c)}>
+              <Icon size={16} strokeWidth={1.9} /> {c}
+            </button>
+          );
+        })}
+      </div>
+
       <ErrorLine message={error} />
 
-      {tools === undefined ? (
-        <p className="muted">Loading tools&hellip;</p>
-      ) : tools.length === 0 ? (
-        <Empty
-          title="Nothing here yet"
-          hint={category ? "No tools in this category. Try another." : "Be the first to list a tool."}
-        />
+      {shown === undefined ? (
+        <div className="tool-grid" aria-busy="true">{[0, 1, 2].map((i) => <div key={i} className="tool-card skeleton" />)}</div>
+      ) : shown.length === 0 ? (
+        <Empty icon={<SearchX size={26} />} title="No tools found"
+          hint={category || query ? "Try another category or clear your search." : "Be the first to list a tool."} />
       ) : (
-        <ul className="shelf">
-          {tools.map((t) => (
-            <li key={t.id} className="tag">
-              <Ring filled={t.availableNow} label={t.availableNow ? "Available" : "Out on loan"} />
-              <div className="tag-body">
-                <div className="tag-title-row">
-                  <strong className="tag-title">{t.name}</strong>
-                  {t.ownerTrusted && <span className="badge">Trusted lender</span>}
-                </div>
-                <span className="muted">
-                  {t.category}, {t.condition} condition
+        <ul className="tool-grid">
+          {shown.map((t) => (
+            <li key={t.id} className="tool-card">
+              <div className={`tool-art hue-${categoryMeta(t.category).hue}`}>
+                <CategoryTile category={t.category} size="lg" />
+                <span className={`pill ${t.availableNow ? "available" : "out"}`}>{t.availableNow ? "Available" : "Out on loan"}</span>
+              </div>
+              <div className="tool-body">
+                <h3>{t.name}</h3>
+                <span className="muted">{t.category}, {t.condition} condition</span>
+                <p className="clamp">{t.description}</p>
+                <span className="lender">
+                  <Avatar name={t.ownerName} size={24} />
+                  {t.isMine ? "You" : t.ownerName}
+                  {t.ownerTrusted && <BadgeCheck size={16} className="trusted" aria-label="Trusted lender" />}
                 </span>
-                <p>{t.description}</p>
-                <p className="muted small">
-                  Lent by {t.ownerName}
-                  {t.isMine ? " (you)" : ""}. {t.availableNow ? "Available now." : "Out on loan."}
-                </p>
                 {t.bookedRanges.length > 0 && (
-                  <p className="muted small">
-                    Booked: {t.bookedRanges.map((r) => `${fmtDate(r.startDate)} to ${fmtDate(r.endDate)}`).join(", ")}
-                  </p>
+                  <span className="muted small booked">
+                    <CalendarDays size={14} /> Booked {t.bookedRanges.map((r) => fmtRange(r.startDate, r.endDate)).join(", ")}
+                  </span>
                 )}
-
-                {!t.isMine && (
-                  <div className="actions">
-                    <button
-                      className="btn ghost"
-                      onClick={() => setRequesting(requesting === t.id ? null : t.id)}
-                    >
-                      {requesting === t.id ? "Close" : "Request to borrow"}
-                    </button>
-                    {me.role === "admin" && (
-                      <button
-                        className="btn danger"
-                        onClick={() => {
-                          if (window.confirm(`Remove "${t.name}" from LendLoop?`)) {
-                            void run(() => removeTool({ toolId: t.id }));
-                          }
-                        }}
-                      >
-                        Remove listing
-                      </button>
-                    )}
-                  </div>
+              </div>
+              <div className="tool-foot">
+                {t.isMine ? (
+                  <span className="muted small">This is your listing</span>
+                ) : (
+                  <button className="btn primary" onClick={() => setRequesting(t)}>Request to borrow</button>
                 )}
-
-                {requesting === t.id && (
-                  <RequestForm
-                    toolId={t.id}
-                    onDone={(msg) => {
-                      setRequesting(null);
-                      setSent(msg);
-                    }}
-                  />
+                {me.role === "admin" && !t.isMine && (
+                  <button className="icon-btn danger" aria-label={`Remove ${t.name}`}
+                    onClick={() => window.confirm(`Remove "${t.name}" from LendLoop?`) && void run(() => removeTool({ toolId: t.id }))}>
+                    <Trash2 size={18} />
+                  </button>
                 )}
               </div>
             </li>
           ))}
         </ul>
       )}
-    </section>
-  );
-}
 
-function RequestForm({ toolId, onDone }: { toolId: Id<"tools">; onDone: (msg: string) => void }) {
-  const create = useMutation(api.requests.create);
-  const today = todayLocal();
-  const [startDate, setStartDate] = useState(today);
-  const [endDate, setEndDate] = useState(today);
-  const [message, setMessage] = useState("");
-  const { run, busy, error } = useRun();
-
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const ok = await run(() =>
-      create({ toolId, startDate, endDate, message: message.trim() || undefined }),
-    );
-    if (ok) onDone("Request sent. The owner will approve or decline it.");
-  }
-
-  return (
-    <form className="form" onSubmit={submit}>
-      <div className="row">
-        <label className="field">
-          <span>From</span>
-          <input type="date" min={today} value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
-        </label>
-        <label className="field">
-          <span>Until</span>
-          <input type="date" min={startDate} value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
-        </label>
-      </div>
-      <label className="field">
-        <span>Message to the owner (optional)</span>
-        <textarea value={message} maxLength={300} rows={2} onChange={(e) => setMessage(e.target.value)} />
-      </label>
-      <ErrorLine message={error} />
-      <button className="btn primary" disabled={busy}>
-        {busy ? "Sending request\u2026" : "Send request"}
-      </button>
-    </form>
+      <RequestSheet tool={requesting} onClose={() => setRequesting(null)} onSent={onToast} />
+    </div>
   );
 }

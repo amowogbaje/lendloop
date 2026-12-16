@@ -18,15 +18,45 @@ for a date range, and get reminded when something is overdue.
 - **Automation:** request notifications and daily overdue reminders run in n8n, with signed
   webhooks, idempotent write-backs, retries and an error workflow.
 
+## Design
+
+The interface follows an iOS-leaning design: large titles, grouped lists, bottom sheets, pill buttons,
+and a frosted tab bar on phones. On desktop the same screens sit beside a green sidebar. The borrow
+flow uses a date-range calendar that blocks past days, days already booked, and anything beyond the
+30-day limit (the server checks all of it again). Listing a tool is a two-step sheet: name and
+category, then condition and description.
+
+| Desktop | Phone |
+| --- | --- |
+| ![Landing page on desktop](docs/screenshots/desktop-landing.jpg) | ![Landing page on a phone](docs/screenshots/phone-landing.jpg) |
+| ![Overview on desktop](docs/screenshots/desktop-overview.jpg) | ![Overview on a phone](docs/screenshots/phone-overview.jpg) |
+| ![Browse tools on desktop](docs/screenshots/desktop-browse.jpg) | ![Incoming requests on a phone](docs/screenshots/phone-incoming.jpg) |
+| ![Borrow sheet on desktop](docs/screenshots/desktop-borrow-sheet.jpg) | ![Borrow sheet on a phone](docs/screenshots/phone-borrow-sheet.jpg) |
+| | ![List a tool on a phone](docs/screenshots/phone-list-a-tool.jpg) |
+
+Screenshots are rendered from the real components with sample data. Tools show a category icon
+instead of a photo, because the data model stores no images.
+
 ## Quick start (everything in Docker)
 
 Prerequisites: Docker with Compose v2, and a free [Clerk](https://clerk.com) application.
 
-1. **Clerk setup**
-   - Create a Clerk application and copy the publishable and secret keys.
-   - Enable the Convex integration (Clerk dashboard, Integrations) or create a JWT template
-     named `convex`. The token must include `email` and `name`.
-   - Copy the Frontend API URL (looks like `https://xxxx.clerk.accounts.dev`).
+1. **Clerk setup** (Consumer application, Next.js)
+   - Copy the publishable key and secret key from the API keys page.
+   - Open the [Convex integration setup](https://dashboard.clerk.com/apps/setup/convex) and click
+     **Activate Convex integration**. This adds `aud: "convex"` to the session token and shows your
+     **Frontend API URL** (looks like `https://verb-noun-1234.clerk.accounts.dev`). Copy it.
+   - In the Clerk dashboard, open **Sessions** > **Customize session token** and make the claims
+     look like this (the `aud` line is already there after activation):
+     ```json
+     {
+       "aud": "convex",
+       "email": "{{user.primary_email_address}}",
+       "name": "{{user.full_name}}"
+     }
+     ```
+     Without `email` and `name`, accounts are created with an empty email and notifications
+     have nobody to reach.
 
 2. **Environment**
    ```bash
@@ -93,6 +123,16 @@ trust Clerk's token yet.
 1. In the Clerk dashboard, open the Convex integration and click **Activate Convex integration**.
    It shows your **Frontend API URL**, for example `https://your-name-1234.clerk.accounts.dev`.
    This is the domain Clerk generated for your instance, which is not the same as your app name.
+   A browser console error such as `No JWT template exists with name: convex` (a 404 from Clerk)
+   means the integration is not active yet. After activating, **sign out and sign in again** so you
+   get a new token, then check its claims in the browser console:
+   ```js
+   const t = await window.Clerk.session.getToken();
+   const p = JSON.parse(atob(t.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+   console.log({ iss: p.iss, aud: p.aud, email: p.email, name: p.name });
+   ```
+   Expect `aud` to be `"convex"`, `iss` to equal `CLERK_JWT_ISSUER_DOMAIN`, and `email` and `name`
+   to be filled in.
 2. Put exactly that URL in `.env` as `CLERK_JWT_ISSUER_DOMAIN` (`https://`, no trailing slash,
    no quotes). To confirm it, open `<that URL>/.well-known/openid-configuration` in a browser and
    check the `issuer` value matches.
@@ -155,7 +195,7 @@ flowchart LR
 | --- | --- |
 | `users` | Clerk id, name, email, `role` (`user` or `admin`), `trustedLender` |
 | `tools` | owner, name, category, condition, description; soft-deleted via `removedAt` and `removedBy` |
-| `requests` | tool, borrower, owner (copied from the tool), date range, optional message, status |
+| `requests` | tool, borrower, owner (copied from the tool), date range, optional message, status, `decidedAt` |
 | `loans` | created on approval: tool, borrower, lender, dates, `active` or `returned` |
 | `automationEvents` | one row per notification, reminder or workflow failure, keyed by a unique idempotency key |
 
@@ -324,6 +364,7 @@ What the app stores: name and email copied from the Clerk token. No phone, addre
 - Convex functions have no automated tests yet; only the n8n layer is covered by
   `npm run test:automation`.
 - Deleting a Clerk account does not remove the matching `users` row.
+- Tools have no photos and there is no pickup-location feature; the data model stores neither.
 
 For what to change before running this for real, see [docs/production-notes.md](docs/production-notes.md).
 
@@ -331,10 +372,11 @@ For what to change before running this for real, see [docs/production-notes.md](
 
 ```
 app/            Next.js routes: / (public) and /app (signed-in)
-components/     UI: Dashboard, Browse, MyListings, MyRequests, Incoming, Admin
+components/     UI: Shell (sidebar and tab bar), Overview, Browse, RequestSheet, ToolSheet, DateRangePicker,
+                MyListings, MyRequests, Incoming, Admin, shared pieces in ui.tsx
 convex/         Backend: schema, auth helpers, tools, requests, admin, notifications, automation, http
 convex/lib/     Shared helpers: auth guards, dates, conflict check, HMAC, event recording, errors
 n8n/workflows/  Exported workflows: request notification, overdue reminders, error handler
 scripts/        set-convex-env.sh, n8n-bootstrap.sh, send-test-webhook.sh, test-automation.mjs
-docs/           production-notes.md
+docs/           production-notes.md, screenshots/
 ```

@@ -164,7 +164,7 @@ export const remove = mutation({
       .collect();
     for (const r of requests) {
       if (r.status === "pending") {
-        await ctx.db.patch(r._id, { status: "cancelled" });
+        await ctx.db.patch(r._id, { status: "cancelled", decidedAt: Date.now() });
         await emitRequestEvent(ctx, r._id, "cancelled", "borrower"); // listing removed
       }
     }

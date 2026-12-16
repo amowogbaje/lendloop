@@ -35,6 +35,7 @@ export default defineSchema({
     startDate: v.string(), // "YYYY-MM-DD" (avoids timezone bugs)
     endDate: v.string(),
     message: v.optional(v.string()),
+    decidedAt: v.optional(v.number()), // set when approved, declined or cancelled
     status: v.union(
       v.literal("pending"),
       v.literal("approved"),

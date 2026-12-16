@@ -93,7 +93,7 @@ export const approve = mutation({
       fail("CONFLICT", "Those dates now overlap an approved loan. Decline this request instead.");
     }
 
-    await ctx.db.patch(requestId, { status: "approved" });
+    await ctx.db.patch(requestId, { status: "approved", decidedAt: Date.now() });
     const loanId = await ctx.db.insert("loans", {
       requestId,
       toolId: req.toolId,
@@ -117,7 +117,7 @@ export const decline = mutation({
     requireOwner(me, req.ownerId);
     if (req.status !== "pending") fail("CONFLICT", `This request is already ${req.status}.`);
 
-    await ctx.db.patch(requestId, { status: "declined" });
+    await ctx.db.patch(requestId, { status: "declined", decidedAt: Date.now() });
     await emitRequestEvent(ctx, requestId, "declined", "borrower");
   },
 });
@@ -132,7 +132,7 @@ export const cancel = mutation({
     if (req.borrowerId !== me._id) fail("FORBIDDEN", "Not your request.");
     if (req.status !== "pending") fail("CONFLICT", `This request is already ${req.status}.`);
 
-    await ctx.db.patch(requestId, { status: "cancelled" });
+    await ctx.db.patch(requestId, { status: "cancelled", decidedAt: Date.now() });
     await emitRequestEvent(ctx, requestId, "cancelled", "owner");
   },
 });
@@ -177,10 +177,12 @@ export const myRequests = query({
           id: r._id,
           createdAt: r._creationTime,
           toolName: tool?.name ?? "Removed tool",
+          toolCategory: tool?.category ?? "Other",
           ownerName: owner?.name ?? "Neighbor",
           startDate: r.startDate,
           endDate: r.endDate,
           message: r.message,
+          decidedAt: r.decidedAt,
           status: r.status,
           loan: loan
             ? { id: loan._id, status: loan.status, returnedAt: loan.returnedAt, lastReminderAt: reminder }
@@ -215,10 +217,12 @@ export const incomingRequests = query({
           id: r._id,
           createdAt: r._creationTime,
           toolName: tool?.name ?? "Removed tool",
+          toolCategory: tool?.category ?? "Other",
           borrowerName: borrower?.name ?? "Neighbor", // name only, never email
           startDate: r.startDate,
           endDate: r.endDate,
           message: r.message,
+          decidedAt: r.decidedAt,
           status: r.status,
           loan: loan
             ? { id: loan._id, status: loan.status, returnedAt: loan.returnedAt, lastReminderAt: reminder }
