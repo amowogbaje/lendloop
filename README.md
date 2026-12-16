@@ -174,6 +174,7 @@ Copy `.env.example` to `.env` (git-ignored). Generate every secret with `openssl
 compose file sets itself (not in `.env`): `NEXT_PUBLIC_CONVEX_URL`, `CONVEX_SITE_URL`,
 `EXECUTIONS_DATA_PRUNE`, `EXECUTIONS_DATA_MAX_AGE`, `N8N_BLOCK_ENV_ACCESS_IN_NODE`.
 
+
 ## Architecture
 
 ```mermaid
@@ -182,6 +183,7 @@ flowchart LR
   C -- "signed webhook (HMAC-SHA256)" --> N["n8n"]
   N -- "Bearer token, HTTP endpoints" --> C
 ```
+
 
 - **Next.js** renders the UI and holds the Clerk session. It never talks to n8n.
 - **Convex** is the only place data lives and rules are enforced. Every function checks the
