@@ -1,9 +1,11 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
+import { Bell, Inbox } from "lucide-react";
 import { api } from "@/convex/_generated/api";
-import { fmtDate, relativeTime, useRun } from "@/lib/client";
-import { Empty, ErrorLine, StatusPill } from "./ui";
+import { relativeTime, useRun } from "@/lib/client";
+import { RequestRow } from "./RequestRow";
+import { Empty, ErrorLine } from "./ui";
 
 export function Incoming() {
   const requests = useQuery(api.requests.incomingRequests);
@@ -13,53 +15,55 @@ export function Incoming() {
   const { run, busy, error } = useRun();
 
   if (requests === undefined) return <p className="muted">Loading incoming requests&hellip;</p>;
-  if (requests.length === 0) {
-    return <Empty title="No requests for your tools" hint="When a neighbor asks to borrow something, it shows up here." />;
-  }
 
-  return (
-    <section>
-      <ErrorLine message={error} />
-      <ul className="shelf">
-        {requests.map((r) => (
-          <li key={r.id} className="row-item">
-            <div className="tag-title-row">
-              <strong className="tag-title">{r.toolName}</strong>
-              <StatusPill status={r.status} />
-            </div>
-            <span className="muted">
-              {r.borrowerName} wants it {fmtDate(r.startDate)} to {fmtDate(r.endDate)}
-            </span>
-            {r.message && <p>&ldquo;{r.message}&rdquo;</p>}
+  const waiting = requests.filter((r) => r.status === "pending");
+  const out = requests.filter((r) => r.loan?.status === "active");
+  const done = requests.filter((r) => !waiting.includes(r) && !out.includes(r));
 
-            {r.status === "pending" && (
-              <div className="actions">
-                <button className="btn primary" disabled={busy} onClick={() => void run(() => approve({ requestId: r.id }))}>
-                  Approve
-                </button>
-                <button className="btn ghost" disabled={busy} onClick={() => void run(() => decline({ requestId: r.id }))}>
-                  Decline
-                </button>
-              </div>
-            )}
+  const render = (list: typeof requests) =>
+    list.map((r) => (
+      <RequestRow key={r.id} category={r.toolCategory} title={r.toolName} subtitle={`${r.borrowerName} wants to borrow it`} start={r.startDate} end={r.endDate}
+        status={r.status} message={r.message}
+        note={
+          <>
+            {r.loan?.status === "returned" && <span className="muted small">Returned.</span>}
             {r.loan?.status === "active" && r.loan.lastReminderAt && (
-              <p className="muted small">Reminder sent to {r.borrowerName} {relativeTime(r.loan.lastReminderAt)}.</p>
+              <span className="notice bad inline"><Bell size={15} /> Reminder sent to {r.borrowerName} {relativeTime(r.loan.lastReminderAt)}.</span>
+            )}
+          </>
+        }
+        actions={
+          <>
+            {r.status === "pending" && (
+              <>
+                <button className="btn primary sm" disabled={busy} onClick={() => void run(() => approve({ requestId: r.id }))}>Approve</button>
+                <button className="btn outline sm" disabled={busy} onClick={() => void run(() => decline({ requestId: r.id }))}>Decline</button>
+              </>
             )}
             {r.loan?.status === "active" && (
-              <div className="actions">
-                <button
-                  className="btn primary"
-                  disabled={busy}
-                  onClick={() => void run(() => markReturned({ loanId: r.loan!.id }))}
-                >
-                  Mark as returned
-                </button>
-              </div>
+              <button className="btn primary sm" disabled={busy} onClick={() => void run(() => markReturned({ loanId: r.loan!.id }))}>Mark as returned</button>
             )}
-            {r.loan?.status === "returned" && <p className="muted small">Returned.</p>}
-          </li>
-        ))}
-      </ul>
-    </section>
+          </>
+        }
+      />
+    ));
+
+  return (
+    <div className="stack">
+      <header className="page-head">
+        <h1>Incoming requests</h1>
+        <p className="muted">Neighbours asking to borrow your tools.</p>
+      </header>
+      <ErrorLine message={error} />
+      {requests.length === 0 ? (
+        <Empty icon={<Inbox size={26} />} title="No requests for your tools" hint="When a neighbour asks to borrow something, it shows up here." />
+      ) : (
+        <>
+          {waiting.length > 0 && (<><h2 className="group-title">Needs your reply</h2><ul className="group">{render(waiting)}</ul></>)}
+          {out.length > 0 && (<><h2 className="group-title">Out on loan</h2><ul className="group">{render(out)}</ul></>)}
+          {done.length > 0 && (<><h2 className="group-title">Earlier</h2><ul className="group">{render(done)}</ul></>)}
+        </>
+      )}
+    </div>
   );
 }

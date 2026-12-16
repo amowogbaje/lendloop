@@ -1,29 +1,36 @@
 import { AuthButton } from "@/components/AuthButton";
+import { Hero } from "@/components/Hero";
+import { HowItWorks } from "@/components/HowItWorks";
 import { Logo } from "@/components/Logo";
 import { PublicShelf } from "@/components/PublicShelf";
 
-// Public page: name, tagline, read-only list (name + category only), sign-in button.
+// Public page: name, tagline, read-only list (name and category only), sign-in button.
 export default function Home() {
   return (
-    <main className="wrap">
-      <header className="bar">
+    <main className="landing">
+      <header className="lnav">
         <Logo />
-        <AuthButton />
+        <nav className="lnav-links" aria-label="Sections">
+          <a href="#shelf">Explore tools</a>
+          <a href="#how">How it works</a>
+        </nav>
+        <AuthButton label="Sign in" variant="outline" />
       </header>
 
-      <section className="hero">
-        <h1>Borrow the drill. Lend the ladder.</h1>
-        <p className="lede">
-          LendLoop is a tool shelf shared by the people on your street. List what sits idle in your
-          garage, and borrow what you only need once.
-        </p>
-      </section>
+      <Hero />
 
-      <section aria-labelledby="shelf-heading">
-        <h2 id="shelf-heading">On the shelf right now</h2>
+      <section id="shelf" className="shelf-section" aria-labelledby="shelf-h">
+        <h2 id="shelf-h">Available tools</h2>
         <PublicShelf />
         <p className="muted small">Sign in to see who lends what and to request a tool.</p>
       </section>
+
+      <HowItWorks />
+
+      <footer className="lfoot">
+        <Logo />
+        <span className="muted">Share. Borrow. Belong.</span>
+      </footer>
     </main>
   );
 }

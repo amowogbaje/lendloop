@@ -53,3 +53,24 @@ export function relativeTime(ts: number, now: number = Date.now()): string {
   if (abs < 86_400) return rtf.format(Math.round(seconds / 3600), "hour");
   return rtf.format(Math.round(seconds / 86_400), "day");
 }
+
+// ---- dates for the calendar and activity feed (local time, YYYY-MM-DD strings) ----
+export const parseYmd = (s: string): Date => {
+  const [y, m, d] = s.split("-").map(Number);
+  return new Date(y, m - 1, d);
+};
+export const toYmd = (d: Date): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+export const addDaysYmd = (s: string, n: number): string => {
+  const d = parseYmd(s);
+  d.setDate(d.getDate() + n);
+  return toYmd(d);
+};
+export const fmtShort = (iso: string): string =>
+  parseYmd(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+export const fmtRange = (a: string, b: string): string =>
+  a === b ? fmtShort(a) : `${fmtShort(a)} to ${fmtShort(b)}`;
+export const daysInRange = (a: string, b: string): number =>
+  Math.round((parseYmd(b).getTime() - parseYmd(a).getTime()) / 86_400_000) + 1;
+export const initials = (name: string): string =>
+  name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("") || "?";
