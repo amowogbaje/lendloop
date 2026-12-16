@@ -55,6 +55,15 @@ services:
       - n8n_data:/home/node/.n8n
       - ./n8n/workflows:/workflows # import/export workflow JSON here
 
+  # One-shot: keeps the node_modules volume in sync with package.json / package-lock.json,
+  # so changing a dependency only needs `docker compose up -d` (no stale volume).
+  deps:
+    build: { context: ., dockerfile: Dockerfile.dev }
+    command: npm install --no-audit --no-fund
+    volumes:
+      - .:/app
+      - node_modules:/app/node_modules
+
   # Next.js and `convex dev` get only the env vars they need (no n8n secrets).
   web:
     build: { context: ., dockerfile: Dockerfile.dev }
@@ -73,6 +82,8 @@ services:
     depends_on:
       convex-backend:
         condition: service_healthy
+      deps:
+        condition: service_completed_successfully
 
   convex-dev:
     build: { context: ., dockerfile: Dockerfile.dev }
@@ -86,6 +97,8 @@ services:
     depends_on:
       convex-backend:
         condition: service_healthy
+      deps:
+        condition: service_completed_successfully
 
 volumes:
   convex_data:

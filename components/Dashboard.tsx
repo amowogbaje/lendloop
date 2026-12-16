@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { UserButton } from "@clerk/nextjs";
+import { SignInButton, UserButton, useAuth } from "@clerk/nextjs";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { errorMessage } from "@/lib/client";
@@ -17,6 +17,7 @@ type Tab = "browse" | "listings" | "requests" | "incoming" | "admin";
 
 export function Dashboard() {
   const { isLoading, isAuthenticated } = useConvexAuth();
+  const { isSignedIn: clerkSignedIn } = useAuth(); // Clerk's own view of the session
   const store = useMutation(api.users.store);
   const me = useQuery(api.users.me, isAuthenticated ? {} : "skip");
   const incoming = useQuery(api.requests.incomingRequests, me ? {} : "skip");
@@ -43,9 +44,27 @@ export function Dashboard() {
     );
   }
   if (!isAuthenticated || !me) {
+    // Clerk knows who you are but Convex did not accept the token: a setup problem, not a sign-in problem.
+    if (clerkSignedIn) {
+      return (
+        <main className="wrap">
+          <h1 className="h-md">Signed in, but the backend didn&rsquo;t accept your session</h1>
+          <p>
+            Convex is not trusting Clerk yet. Check that the Convex integration is activated in Clerk,
+            that <code>CLERK_JWT_ISSUER_DOMAIN</code> in <code>.env</code> equals your Clerk Frontend API
+            URL, and that you ran <code>./scripts/set-convex-env.sh</code> and restarted{" "}
+            <code>convex-dev</code>. See &ldquo;Troubleshooting sign-in&rdquo; in the README.
+          </p>
+        </main>
+      );
+    }
     return (
       <main className="wrap">
-        <p>You need to sign in to use LendLoop.</p>
+        <h1 className="h-md">Sign in to use LendLoop</h1>
+        <p className="muted">You need an account to list, borrow and manage tools.</p>
+        <SignInButton mode="modal" forceRedirectUrl="/app">
+          <button className="btn primary">Sign in or sign up</button>
+        </SignInButton>
       </main>
     );
   }

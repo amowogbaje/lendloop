@@ -84,6 +84,34 @@ npm run test:automation    # 26 offline checks of the n8n logic and workflow JSO
 ./scripts/send-test-webhook.sh [--tamper|--stale]   # signed test event straight to n8n
 ```
 
+## Troubleshooting sign-in
+
+Symptom: `/app` says "Signed in, but the backend didn't accept your session", or the `users`
+table stays empty after you sign in. The browser is signed in with Clerk, but Convex does not
+trust Clerk's token yet.
+
+1. In the Clerk dashboard, open the Convex integration and click **Activate Convex integration**.
+   It shows your **Frontend API URL**, for example `https://your-name-1234.clerk.accounts.dev`.
+   This is the domain Clerk generated for your instance, which is not the same as your app name.
+2. Put exactly that URL in `.env` as `CLERK_JWT_ISSUER_DOMAIN` (`https://`, no trailing slash,
+   no quotes). To confirm it, open `<that URL>/.well-known/openid-configuration` in a browser and
+   check the `issuer` value matches.
+3. Push it to Convex and redeploy:
+   ```bash
+   ./scripts/set-convex-env.sh
+   docker compose run --rm --no-deps convex-dev npx convex env list   # should list the issuer
+   docker compose restart convex-dev
+   ```
+4. Sign out and back in, then check the `users` table in the Convex dashboard.
+
+If sign-in says **"This app uses an outdated version of Clerk"**, your Clerk instance requires the
+Core 3 SDK. This project uses `@clerk/nextjs` 7.x. If you have an older copy, set
+`"@clerk/nextjs": "^7.15.1"` in `package.json`, then run `docker compose up -d`; the `deps` service
+reinstalls packages into the `node_modules` volume.
+
+Changing the Clerk keys in `.env` needs `docker compose up -d web` (a plain `restart` does not
+re-read `.env`). Never use `docker compose down -v`: it deletes the Convex and n8n data.
+
 ## Environment variables
 
 Copy `.env.example` to `.env` (git-ignored). Generate every secret with `openssl rand -hex 32`.

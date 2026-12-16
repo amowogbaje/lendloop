@@ -5,7 +5,8 @@
 #   ./scripts/send-test-webhook.sh --stale    -> timestamp 10 minutes old, expect 401
 set -euo pipefail
 cd "$(dirname "$0")/.."
-set -a; source .env; set +a
+source scripts/load-env.sh
+load_env .env
 URL="${TEST_WEBHOOK_URL:-http://localhost:5678/webhook/lendloop-request}"
 
 EVENT_ID="test:$(date +%s)"

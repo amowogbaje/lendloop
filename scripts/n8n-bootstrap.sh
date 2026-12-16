@@ -6,7 +6,8 @@
 # (the CLI import needs an owner to attach workflows to).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-set -a; source .env; set +a
+source scripts/load-env.sh
+load_env .env
 : "${AUTOMATION_API_TOKEN:?Set AUTOMATION_API_TOKEN in .env}"
 
 echo "1/3 Creating the 'LendLoop Convex API' credential (Header Auth)..."
